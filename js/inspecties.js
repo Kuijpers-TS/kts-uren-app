@@ -953,6 +953,7 @@
                     return;
                 }
 
+                window._inspAdminList = data;
                 container.innerHTML = data.map(insp => {
                     const tplName = insp.inspection_templates?.name || 'Onbekend formulier';
                     const user = (window._adminUsers || []).find(u => u.id === insp.user_id);
@@ -976,13 +977,153 @@
                                         ${inspPlannedBadge(insp, false)}
                                     </div>
                                 </div>
-                                ${insp.inspection_number ? `<div style="font-size:0.7rem;color:var(--kts-blue);font-weight:600;white-space:nowrap">${insp.inspection_number}</div>` : ''}
+                                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+                                    ${insp.inspection_number ? `<div style="font-size:0.7rem;color:var(--kts-blue);font-weight:600;white-space:nowrap">${escapeHtml(insp.inspection_number)}</div>` : ''}
+                                    <button type="button" class="app-btn app-btn-ghost" style="padding:4px 10px;font-size:0.72rem" onclick="event.stopPropagation();inspAdminEdit('${insp.id}')" title="Medewerker, project, datum of planning wijzigen, of verwijderen">✏️ Wijzigen</button>
+                                </div>
                             </div>
                         </div>`;
                 }).join('');
             } catch (err) {
                 container.innerHTML = `<div style="text-align:center;padding:20px;color:#ef4444;font-size:0.85rem">Fout: ${err.message}</div>`;
             }
+        }
+
+        // Admin-flow: bestaande inspectie wijzigen (medewerker, project, asset,
+        // datum, geplande tijd) of verwijderen. De antwoorden zelf wijzig je door
+        // de inspectie te openen (klik op de kaart).
+        async function inspAdminEdit(inspectionId) {
+            const insp = (window._inspAdminList || []).find(i => i.id === inspectionId);
+            if (!insp) { showToast('⚠️ Inspectie niet gevonden, ververs de lijst'); return; }
+
+            if ((!window._adminUsers || window._adminUsers.length === 0 ||
+                 !window._adminProjects || window._adminProjects.length === 0)
+                && typeof loadAdminData === 'function') {
+                try { await loadAdminData(); } catch (e) { /* lege cache valt hieronder op */ }
+            }
+            // Alle medewerkers/projecten tonen, plus de huidige waarde ook als die
+            // inmiddels gearchiveerd of inactief is (anders verspringt de keuze stil).
+            const users = (window._adminUsers || [])
+                .filter(u => u.is_test !== true && (!u.archived_at || u.id === insp.user_id))
+                .slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+            const projects = (window._adminProjects || [])
+                .filter(p => p.is_test !== true && (p.status === 'active' || p.id === insp.project_id))
+                .slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+            const userOptions = users.map(u =>
+                `<option value="${u.id}" ${u.id === insp.user_id ? 'selected' : ''}>${escapeHtml(u.name || u.email || 'Onbekend')}</option>`
+            ).join('');
+            const projOptions = '<option value="">(geen project)</option>' + projects.map(p =>
+                `<option value="${p.id}" ${p.id === insp.project_id ? 'selected' : ''}>${escapeHtml(p.project_code || '')} | ${escapeHtml(p.name || '')}</option>`
+            ).join('');
+
+            let plannedTime = '';
+            if (insp.planned_at) {
+                const d = new Date(insp.planned_at);
+                if (!isNaN(d.getTime())) plannedTime = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+            }
+            const tplName = insp.inspection_templates?.name || 'Onbekend formulier';
+
+            const fields = `
+                <div style="font-size:0.8rem;color:var(--muted);margin-bottom:12px">${escapeHtml(tplName)}${insp.inspection_number ? ' · ' + escapeHtml(insp.inspection_number) : ''}</div>
+                <div class="form-group" style="margin-bottom:12px">
+                    <label>Medewerker</label>
+                    <select id="iedit-user">${userOptions}</select>
+                </div>
+                <div class="form-group" style="margin-bottom:12px">
+                    <label>Project</label>
+                    <select id="iedit-project">${projOptions}</select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Asset / locatie code</label>
+                        <input type="text" id="iedit-asset" value="${escapeHtml(insp.asset || '')}">
+                    </div>
+                    <div class="form-group">
+                        <label>Inspectiedatum</label>
+                        <input type="date" id="iedit-date" value="${escapeHtml(insp.inspection_date || '')}">
+                    </div>
+                    <div class="form-group">
+                        <label>Geplande tijd (optioneel)</label>
+                        <input type="time" id="iedit-time" step="900" value="${plannedTime}">
+                    </div>
+                </div>
+                <div style="font-size:0.72rem;color:var(--muted);line-height:1.4;margin-top:4px">
+                    De ingevulde antwoorden blijven staan. Antwoorden aanpassen doe je door de inspectie te openen.
+                </div>
+            `;
+
+            const modal = document.getElementById('admin-modal');
+            const titleEl = document.getElementById('admin-modal-title');
+            const fieldsEl = document.getElementById('admin-modal-fields');
+            const saveBtn = document.getElementById('admin-modal-save');
+            const delBtn = document.getElementById('admin-modal-delete');
+            if (!modal || !titleEl || !fieldsEl) { showToast('⚠️ Modal niet beschikbaar'); return; }
+            titleEl.textContent = 'Inspectie wijzigen';
+            fieldsEl.innerHTML = fields;
+            if (saveBtn) {
+                saveBtn.style.display = 'inline-flex';
+                saveBtn.textContent = 'Opslaan';
+                saveBtn.onclick = () => inspAdminSave(inspectionId);
+            }
+            if (delBtn) {
+                delBtn.style.display = 'inline-flex';
+                delBtn.onclick = () => inspAdminDelete(inspectionId, tplName);
+            }
+            modal.classList.add('active');
+        }
+
+        async function inspAdminSave(inspectionId) {
+            const sb = getSupabase();
+            if (!sb) { showToast('⚠️ Niet verbonden'); return; }
+            const insp = (window._inspAdminList || []).find(i => i.id === inspectionId) || {};
+            const userId = document.getElementById('iedit-user')?.value;
+            const projectId = document.getElementById('iedit-project')?.value || null;
+            const assetRaw = (document.getElementById('iedit-asset')?.value || '').trim();
+            const inspDate = document.getElementById('iedit-date')?.value;
+            const inspTime = document.getElementById('iedit-time')?.value || '';
+            if (!userId) { showToast('⚠️ Kies een medewerker'); return; }
+            if (!inspDate) { showToast('⚠️ Vul een datum in'); return; }
+            if (!assetRaw) { showToast('⚠️ Asset code is verplicht'); return; }
+            const cleanAsset = assetRaw.replace(/\s+/g, '_');
+
+            const upd = {
+                user_id: userId,
+                project_id: projectId,
+                asset: cleanAsset,
+                inspection_date: inspDate,
+                planned_at: inspTime ? new Date(inspDate + 'T' + inspTime + ':00').toISOString() : null
+            };
+            // Inspectienummer INS-JJJJ-NNNN-asset: asset-deel meeveranderen
+            if (insp.inspection_number && cleanAsset !== insp.asset) {
+                const m = insp.inspection_number.match(/^(INS-\d{4}-\d+)(?:-.*)?$/);
+                if (m) upd.inspection_number = m[1] + '-' + cleanAsset;
+            }
+
+            let { data, error } = await sb.from('inspections').update(upd).eq('id', inspectionId).select('id');
+            if (error && /planned_at/.test(error.message || '')) {
+                delete upd.planned_at;
+                ({ data, error } = await sb.from('inspections').update(upd).eq('id', inspectionId).select('id'));
+            }
+            if (error) { showToast('❌ Opslaan mislukt: ' + friendlyError(error)); return; }
+            // RLS geeft geen fout maar 0 rijen als het niet mag: dat expliciet melden
+            if (!data || data.length === 0) { showToast('❌ Niet opgeslagen: geen rechten op deze inspectie'); return; }
+            showToast('✓ Inspectie bijgewerkt');
+            closeModal('admin-modal');
+            inspLoadInspections();
+        }
+
+        async function inspAdminDelete(inspectionId, templateName) {
+            const ok = await confirmAsync(`Weet je zeker dat je deze inspectie wilt verwijderen?\n\n"${templateName}"\n\nIngevulde antwoorden gaan verloren. Dit kan niet ongedaan worden gemaakt.`, true);
+            if (!ok) return;
+            const sb = getSupabase();
+            if (!sb) return;
+            const { data, error } = await sb.from('inspections').delete().eq('id', inspectionId).select('id');
+            if (error) { showToast('❌ Verwijderen mislukt: ' + friendlyError(error)); return; }
+            if (!data || data.length === 0) { showToast('❌ Niet verwijderd: geen rechten op deze inspectie'); return; }
+            showToast('✓ Inspectie verwijderd');
+            closeModal('admin-modal');
+            inspLoadInspections();
         }
 
         // Admin-flow: nieuwe inspectie aanmaken voor een medewerker.

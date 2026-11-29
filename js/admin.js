@@ -1726,23 +1726,12 @@
             content.innerHTML = html;
             preview.style.display = 'block';
 
-            // Suggestie factuurnummer: 2026-XX (volgend nummer op basis van bestaande facturen)
+            // Factuurnummer wordt NIET door de app voorgesteld of gegenereerd.
+            // Mark kiest het nummer zelf, oplopend volgens de nummering in de
+            // Verstuurd-mappen (2026-NN). Een eerdere auto-suggestie gaf nummers
+            // uit die al extern gebruikt waren (2026-13/14/15).
             const numInput = document.getElementById('inv-custom-number');
-            if (numInput) {
-                let nextNum = 13; // Extern al t/m 2026-12 gefactureerd
-                try {
-                    const { data: existing } = await sb.from('invoices')
-                        .select('invoice_number')
-                        .eq('year', yr);
-                    if (existing && existing.length > 0) {
-                        existing.forEach(inv => {
-                            const match = inv.invoice_number.match(/^\d{4}-(\d+)$/);
-                            if (match) nextNum = Math.max(nextNum, parseInt(match[1]) + 1);
-                        });
-                    }
-                } catch(e) {}
-                numInput.value = yr + '-' + String(nextNum).padStart(2, '0');
-            }
+            if (numInput) numInput.value = '';
         }
 
         // ===== FACTUUR PDF (KTS huisstijl) =====
@@ -2250,11 +2239,18 @@
             if (!invData) { showToast('⚠️ Maak eerst een preview'); return; }
             if (!window.jspdf) { showToast('⚠️ PDF library nog niet geladen'); return; }
 
-            // Factuurnummer (custom of auto)
-            const today = new Date();
-            const ddmmyyyy = String(today.getDate()).padStart(2,'0') + String(today.getMonth()+1).padStart(2,'0') + today.getFullYear();
-            const customNum = document.getElementById('inv-custom-number')?.value?.trim();
-            const invoiceNumber = customNum || ('F-' + (invData.project?.project_code || '') + '-' + ddmmyyyy);
+            // Factuurnummer: verplicht handmatig, formaat JJJJ-NN. Geen automatisch nummer.
+            const invoiceNumber = document.getElementById('inv-custom-number')?.value?.trim() || '';
+            if (!invoiceNumber) {
+                showToast('⚠️ Vul eerst het factuurnummer in (bijv. 2026-57)');
+                document.getElementById('inv-custom-number')?.focus();
+                return;
+            }
+            if (!/^\d{4}-\d{2,3}$/.test(invoiceNumber)) {
+                showToast('⚠️ Factuurnummer moet de vorm JJJJ-NN hebben, bijv. 2026-57');
+                document.getElementById('inv-custom-number')?.focus();
+                return;
+            }
 
             // Duplicaat-check
             const sb = getSupabase();
@@ -3703,6 +3699,9 @@
                 const canDelete = isEdit && (type === 'tarief' || type === 'project' || type === 'persoon');
                 delBtn.style.display = canDelete ? 'block' : 'none';
                 delBtn.dataset.type = type;
+                // Herstel de standaard-handler: formulier- en inspectie-modals
+                // zetten een eigen onclick op deze gedeelde knop.
+                delBtn.onclick = deleteAdminItem;
             }
             modal.classList.add('active');
 
