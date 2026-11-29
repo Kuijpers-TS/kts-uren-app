@@ -3699,6 +3699,9 @@
                 const canDelete = isEdit && (type === 'tarief' || type === 'project' || type === 'persoon');
                 delBtn.style.display = canDelete ? 'block' : 'none';
                 delBtn.dataset.type = type;
+                // Herstel de standaard-handler: formulier- en inspectie-modals
+                // zetten een eigen onclick op deze gedeelde knop.
+                delBtn.onclick = deleteAdminItem;
             }
             modal.classList.add('active');
 
