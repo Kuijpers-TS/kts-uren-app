@@ -1012,6 +1012,9 @@
                 <button type="button" onclick="adminNewWeekstaat()" class="btn btn-primary btn-sm" style="width:100%;padding:10px;font-size:0.9rem;margin-bottom:14px">
                     ✍️ Nieuwe weekstaat invullen voor medewerker
                 </button>
+                <button type="button" onclick="openWeekstaatExport()" class="btn btn-sm" style="width:100%;padding:9px;font-size:0.85rem;margin-bottom:14px;background:var(--app-info-soft);color:var(--app-info);border:1px solid var(--app-info-line)">
+                    ⬇ Uren exporteren naar Excel (voor facturatie)
+                </button>
                 <!-- Concept weekstaten (opgeslagen maar niet verstuurd) -->
                 <div id="admin-weekstaten-concept" style="margin-bottom:16px"></div>
                 <!-- Verstuurde weekstaten -->
@@ -1054,7 +1057,10 @@
             <div id="admin-insp-overzicht" style="display:none">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
                     <div style="font-weight:600;font-size:0.85rem;color:var(--muted)">Uitgevoerde inspecties</div>
-                    <button class="btn btn-primary btn-sm" onclick="inspStartNew()">+ Nieuwe inspectie</button>
+                    <div style="display:flex;gap:6px">
+                        <button class="btn btn-sm" style="background:var(--app-info-soft);color:var(--app-info);border:1px solid var(--app-info-line)" onclick="inspOpenExport()">Excel</button>
+                        <button class="btn btn-primary btn-sm" onclick="inspStartNew()">+ Nieuwe inspectie</button>
+                    </div>
                 </div>
                 <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">
                     <select id="insp-filter-template" onchange="inspLoadInspections()" style="flex:1;min-width:120px;padding:8px;border:2px solid var(--app-line);border-radius:8px;font-size:0.8rem">

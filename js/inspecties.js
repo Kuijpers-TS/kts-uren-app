@@ -615,7 +615,7 @@
 
             container.innerHTML = sections.map((sec, si) => {
                 const questions = (sec.questions || []).map((q, qi) => {
-                    const typeLabel = { 'ja_nee': 'Ja/Nee', 'goed_fout': 'Goed/Fout/Nvt', 'goed_matig_slecht': 'Goed/Matig/Slecht', 'conditiescore': 'Conditiescore (1-6)', 'numeriek': 'Numeriek', 'meting': 'Meting', 'tekst': 'Tekst', 'foto': 'Foto', 'handtekening': 'Handtekening', 'selectie': 'Selectie', 'datum': 'Datum' };
+                    const typeLabel = { 'ja_nee': 'Ja/Nee', 'goed_fout': 'Goed/Fout/Nvt', 'goed_matig_slecht': 'Goed/Matig/Slecht', 'conditiescore': 'Conditiescore (1-6)', 'numeriek': 'Numeriek', 'meting': 'Meting', 'tekst': 'Tekst', 'foto': 'Foto', 'handtekening': 'Handtekening', 'selectie': 'Selectie', 'datum': 'Datum', 'tijdstip': 'Tijdstip' };
                     return `
                         <div style="display:flex;align-items:start;gap:6px;padding:8px;background:var(--app-surface);border-radius:6px;margin-bottom:4px">
                             <div style="flex:1;min-width:0">
@@ -714,8 +714,9 @@
                 ['numeriek', 'Numeriek (meetwaarde)'],
                 ['tekst', 'Tekst (vrij veld)'],
                 ['foto', 'Foto'],
-                ['selectie', 'Selectie (dropdown)'],
-                ['datum', 'Datum']
+                ['selectie', 'Selectie (keuzeknoppen)'],
+                ['datum', 'Datum'],
+                ['tijdstip', 'Tijdstip (datum + tijd)']
             ].map(([v, l]) => `<option value="${v}" ${q.type === v ? 'selected' : ''}>${l}</option>`).join('');
 
             const html = `
@@ -734,6 +735,10 @@
                             <label style="font-size:0.75rem">Eenheid (numeriek)</label>
                             <input type="text" id="insp-q-unit" value="${q.unit || ''}" placeholder="°C, bar, mm/s, MΩ" style="width:100%;padding:6px;border:2px solid var(--app-line);border-radius:8px;font-size:0.8rem">
                         </div>
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px">
+                        <label style="font-size:0.75rem">Keuzes (alleen bij Selectie, gescheiden door ;)</label>
+                        <input type="text" id="insp-q-options" value="${escapeHtml((q.options || []).join('; '))}" placeholder="Bijv. NSM-PG; NSM-SG; KDOV" style="width:100%;padding:6px;border:2px solid var(--app-line);border-radius:8px;font-size:0.8rem">
                     </div>
                     <div style="display:flex;gap:6px;margin-bottom:8px">
                         <div class="form-group" style="flex:1">
@@ -809,6 +814,9 @@
             q.text = document.getElementById('insp-q-text')?.value?.trim() || '';
             q.type = document.getElementById('insp-q-type')?.value || 'ja_nee';
             q.unit = document.getElementById('insp-q-unit')?.value?.trim() || null;
+            const optRaw = document.getElementById('insp-q-options')?.value || '';
+            const opts = optRaw.split(';').map(o => o.trim()).filter(Boolean);
+            q.options = opts.length > 0 ? opts : null;
             q.component = document.getElementById('insp-q-component')?.value?.trim() || '';
             q.asset_tag = document.getElementById('insp-q-asset-tag')?.value?.trim() || '';
             q.manufacturer = document.getElementById('insp-q-manufacturer')?.value?.trim() || '';
@@ -987,6 +995,146 @@
             } catch (err) {
                 container.innerHTML = `<div style="text-align:center;padding:20px;color:#ef4444;font-size:0.85rem">Fout: ${err.message}</div>`;
             }
+        }
+
+        // ===== EXPORT: ingevulde formulieren per periode (xlsx) =====
+        // Eén rij per inspectie, één kolom per vraag. Heeft het formulier vragen
+        // met key 'melding', 'advies' en 'aankomst' (tijdstip-vragen), dan komen
+        // er responstijd-kolommen bij met de normen 30 min en 4 uur.
+        async function inspOpenExport() {
+            const sb = getSupabase();
+            if (!sb) { showToast('⚠️ Niet verbonden'); return; }
+            const { data: tpls, error } = await sb.from('inspection_templates')
+                .select('id, name').eq('is_active', true).order('name');
+            if (error) { showToast('⚠️ Formulieren laden mislukt: ' + friendlyError(error)); return; }
+            if (!tpls || tpls.length === 0) { showToast('⚠️ Geen formulieren'); return; }
+
+            const now = new Date();
+            const qStartMonth = Math.floor(now.getMonth() / 3) * 3;
+            const from = toLocalDateStr(new Date(now.getFullYear(), qStartMonth, 1));
+            const to = toLocalDateStr(new Date(now.getFullYear(), qStartMonth + 3, 0));
+            const tplOptions = tpls.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
+
+            const modal = document.getElementById('admin-modal');
+            document.getElementById('admin-modal-title').textContent = 'Formulieren exporteren (Excel)';
+            document.getElementById('admin-modal-fields').innerHTML = `
+                <div class="form-group" style="margin-bottom:12px">
+                    <label>Formulier</label>
+                    <select id="iexp-template">${tplOptions}</select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label>Van</label><input type="date" id="iexp-from" value="${from}"></div>
+                    <div class="form-group"><label>Tot en met</label><input type="date" id="iexp-to" value="${to}"></div>
+                </div>
+                <div style="font-size:0.72rem;color:var(--muted);line-height:1.4;margin-top:4px">
+                    Standaard het lopende kwartaal. Eén rij per inspectie, gearchiveerde inclusief.
+                </div>`;
+            const saveBtn = document.getElementById('admin-modal-save');
+            saveBtn.style.display = 'inline-flex';
+            saveBtn.textContent = 'Exporteren';
+            saveBtn.onclick = inspRunExport;
+            const delBtn = document.getElementById('admin-modal-delete');
+            if (delBtn) delBtn.style.display = 'none';
+            modal.classList.add('active');
+        }
+
+        function _inspMinutesBetween(a, b) {
+            const re = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+            if (!a || !b || !re.test(a) || !re.test(b)) return null;
+            const ms = new Date(b.slice(0, 16)) - new Date(a.slice(0, 16));
+            return isNaN(ms) ? null : Math.round(ms / 60000);
+        }
+
+        async function inspRunExport() {
+            if (typeof XLSX === 'undefined') { showToast('⚠️ SheetJS wordt nog geladen, probeer opnieuw'); return; }
+            const sb = getSupabase();
+            const tplId = document.getElementById('iexp-template')?.value;
+            const from = document.getElementById('iexp-from')?.value;
+            const to = document.getElementById('iexp-to')?.value;
+            if (!tplId || !from || !to) { showToast('⚠️ Kies formulier en periode'); return; }
+
+            const { data: tpl, error: tErr } = await sb.from('inspection_templates').select('id, name, sections').eq('id', tplId).single();
+            if (tErr || !tpl) { showToast('⚠️ Formulier niet gevonden'); return; }
+            const { data: insps, error: iErr } = await sb.from('inspections')
+                .select('*').eq('template_id', tplId)
+                .gte('inspection_date', from).lte('inspection_date', to)
+                .order('inspection_date');
+            if (iErr) { showToast('⚠️ Laden mislukt: ' + friendlyError(iErr)); return; }
+            if (!insps || insps.length === 0) { showToast('Geen inspecties in deze periode'); return; }
+
+            if ((!window._adminUsers || !window._adminProjects) && typeof loadAdminData === 'function') {
+                try { await loadAdminData(); } catch (e) { /* namen blijven dan leeg */ }
+            }
+            const userName = id => ((window._adminUsers || []).find(u => u.id === id) || {}).name || '';
+            const projCode = id => ((window._adminProjects || []).find(p => p.id === id) || {}).project_code || '';
+
+            // Vragen platslaan met hun antwoord-sleutel s{si}_q{qi}
+            const qList = [];
+            const keyIndex = {};
+            (tpl.sections || []).forEach((sec, si) => (sec.questions || []).forEach((q, qi) => {
+                const ansKey = `s${si}_q${qi}`;
+                qList.push({ q, ansKey, label: q.text || ansKey });
+                if (q.key) keyIndex[q.key] = ansKey;
+            }));
+            const hasResponse = keyIndex.melding && (keyIndex.advies || keyIndex.aankomst);
+
+            const rows = insps.map(ins => {
+                const a = ins.answers || {};
+                const row = {
+                    'Inspectienummer': ins.inspection_number || '',
+                    'Datum': ins.inspection_date || '',
+                    'Medewerker': userName(ins.user_id),
+                    'Project': projCode(ins.project_id),
+                    'Asset': ins.asset || '',
+                    'Status': ins.status || ''
+                };
+                if (hasResponse) {
+                    const tMeld = a[keyIndex.melding]?.value;
+                    const minAdv = keyIndex.advies ? _inspMinutesBetween(tMeld, a[keyIndex.advies]?.value) : null;
+                    const minAank = keyIndex.aankomst ? _inspMinutesBetween(tMeld, a[keyIndex.aankomst]?.value) : null;
+                    row['Min. tot advies'] = minAdv;
+                    row['Advies binnen 30 min'] = minAdv === null ? '' : (minAdv <= 30 ? 'ja' : 'nee');
+                    row['Min. tot aankomst'] = minAank;
+                    row['Aankomst binnen 4 uur'] = minAank === null ? '' : (minAank <= 240 ? 'ja' : 'nee');
+                }
+                const used = {};
+                qList.forEach(({ q, ansKey, label }) => {
+                    let col = label.length > 60 ? label.slice(0, 57) + '...' : label;
+                    while (used[col]) col += ' ';
+                    used[col] = true;
+                    const ans = a[ansKey] || {};
+                    let v = inspFormatValue(q, ans.value);
+                    if (q.type === 'foto') v = (ans.photos && ans.photos.length) ? ans.photos.length + " foto('s)" : (ans.value === 'nvt' ? 'n.v.t.' : '');
+                    if (ans.remark) v = v ? v + ' · ' + ans.remark : ans.remark;
+                    const num = (q.type === 'numeriek' || q.type === 'meting') ? parseFloat(String(ans.value || '').replace(',', '.')) : NaN;
+                    row[col] = !isNaN(num) && !ans.remark ? num : v;
+                });
+                return row;
+            });
+
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(rows);
+            XLSX.utils.book_append_sheet(wb, ws, 'Inspecties');
+            if (hasResponse) {
+                const adv = rows.map(r => r['Min. tot advies']).filter(v => v !== null && v !== undefined);
+                const aank = rows.map(r => r['Min. tot aankomst']).filter(v => v !== null && v !== undefined);
+                const avg = arr => arr.length ? Math.round(arr.reduce((x, y) => x + y, 0) / arr.length) : '';
+                const summary = [
+                    { 'Kengetal': 'Periode', 'Waarde': from + ' t/m ' + to },
+                    { 'Kengetal': 'Aantal oproepen', 'Waarde': rows.length },
+                    { 'Kengetal': 'Gem. minuten tot advies', 'Waarde': avg(adv) },
+                    { 'Kengetal': 'Advies binnen 30 min', 'Waarde': adv.filter(v => v <= 30).length + ' van ' + adv.length },
+                    { 'Kengetal': 'Gem. minuten tot aankomst', 'Waarde': avg(aank) },
+                    { 'Kengetal': 'Aankomst binnen 4 uur', 'Waarde': aank.filter(v => v <= 240).length + ' van ' + aank.length },
+                    { 'Kengetal': 'Rijen zonder volledige tijden', 'Waarde': rows.length - Math.min(adv.length, aank.length) }
+                ];
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'Samenvatting');
+            }
+            const safeName = (tpl.name || 'formulier').replace(/[^\w\-]+/g, '_').slice(0, 40);
+            const fileName = `KTS_${safeName}_${from}_tm_${to}.xlsx`;
+            XLSX.writeFile(wb, fileName);
+            showToast('✓ ' + fileName + ' gedownload');
+            closeModal('admin-modal');
         }
 
         // Admin-flow: bestaande inspectie wijzigen (medewerker, project, asset,
@@ -2097,6 +2245,28 @@
                             <div style="font-size:0.8rem;color:var(--insp-ink-400)">Voeg hieronder een of meer foto's toe, of markeer als niet uitgevoerd.</div>
                             <button type="button" aria-pressed="${isNvt}" onclick="inspToggleFotoNvt('${key}')" style="align-self:flex-start;padding:9px 16px;border-radius:10px;font-size:0.85rem;font-weight:600;cursor:pointer;border:1px solid ${isNvt ? 'var(--insp-ink-700)' : 'var(--insp-line)'};background:${isNvt ? 'var(--insp-ink-700)' : 'var(--insp-surface)'};color:${isNvt ? '#fff' : 'var(--insp-ink-700)'}">${isNvt ? '✓ N.v.t. · niet uitgevoerd' : 'N.v.t. · niet uitgevoerd'}</button>
                         </div>`;
+                } else if (q.type === 'ja_nee') {
+                    answerHtml = `
+                        <div class="insp-triplet" role="radiogroup" aria-label="Antwoord">
+                            <button data-state="ok" aria-pressed="${val.value === 'ja' ? 'true' : 'false'}" onclick="inspAnswer('${key}','ja')">${val.value === 'ja' ? _inspIconCheck() : ''} Ja</button>
+                            <button data-state="alert" aria-pressed="${val.value === 'nee' ? 'true' : 'false'}" onclick="inspAnswer('${key}','nee')">Nee</button>
+                            <button data-state="nvt" aria-pressed="${val.value === 'nvt' ? 'true' : 'false'}" onclick="inspAnswer('${key}','nvt')">N.v.t.</button>
+                        </div>`;
+                } else if (q.type === 'selectie' && Array.isArray(q.options) && q.options.length > 0) {
+                    // Keuzeknoppen; de waarde is de optietekst zelf
+                    answerHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px" role="radiogroup" aria-label="Keuze">` + q.options.map(opt => {
+                        const on = val.value === opt;
+                        return `<button type="button" aria-pressed="${on}" onclick="inspAnswer('${key}','${jsStr(escapeHtml(opt))}')" style="padding:9px 14px;border-radius:10px;font-size:0.85rem;font-weight:600;cursor:pointer;border:1px solid ${on ? 'var(--insp-ink-700)' : 'var(--insp-line)'};background:${on ? 'var(--insp-ink-700)' : 'var(--insp-surface)'};color:${on ? '#fff' : 'var(--insp-ink-700)'}">${on ? '✓ ' : ''}${escapeHtml(opt)}</button>`;
+                    }).join('') + `</div>`;
+                } else if (q.type === 'tijdstip') {
+                    // Datum + tijd (lokaal), opgeslagen als 'JJJJ-MM-DDTuu:mm'
+                    answerHtml = `
+                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                            <input type="datetime-local" step="60" id="insp-input-${key}" value="${val.value ? escapeHtml(String(val.value)) : ''}" onchange="inspAnswer('${key}',this.value)" style="padding:9px 10px;border:1px solid var(--insp-line);border-radius:10px;font-size:0.9rem;background:var(--insp-surface);color:var(--insp-ink-700)">
+                            <button type="button" class="insp-btn-ghost" style="padding:9px 14px" onclick="inspAnswer('${key}', inspNowLocal())">Nu</button>
+                        </div>`;
+                } else if (q.type === 'datum') {
+                    answerHtml = `<input type="date" id="insp-input-${key}" value="${val.value ? escapeHtml(String(val.value)) : ''}" onchange="inspAnswer('${key}',this.value)" style="padding:9px 10px;border:1px solid var(--insp-line);border-radius:10px;font-size:0.9rem;background:var(--insp-surface);color:var(--insp-ink-700)">`;
                 } else {
                     answerHtml = `<textarea class="insp-notes-input" id="insp-input-${key}" style="min-height:80px" placeholder="…" onchange="inspAnswer('${key}',this.value)">${val.value ? escapeHtml(String(val.value)) : ''}</textarea>`;
                 }
@@ -2215,6 +2385,32 @@
         }
 
         // Antwoord opslaan (lokale UI update + achtergrond-save)
+        // Huidige lokale tijd als 'JJJJ-MM-DDTuu:mm' (formaat van datetime-local)
+        function inspNowLocal() {
+            const d = new Date();
+            const p = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+        }
+
+        // Antwoordwaarde leesbaar maken (PDF, export): tijdstip en datum in NL-notatie
+        function inspFormatValue(q, v) {
+            if (v === undefined || v === null || v === '') return '';
+            const str = String(v);
+            if (q && q.type === 'tijdstip') {
+                const m = str.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+                if (m) return `${m[3]}-${m[2]}-${m[1]} ${m[4]}:${m[5]}`;
+            }
+            if (q && q.type === 'datum') {
+                const m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+            }
+            if (q && q.type === 'ja_nee') {
+                if (str === 'ja') return 'Ja';
+                if (str === 'nee') return 'Nee';
+            }
+            return str;
+        }
+
         async function inspAnswer(key, value) {
             if (!window._inspActive) return;
             const state = window._inspActive;
@@ -2937,8 +3133,11 @@
                     }
 
                     // Resultaat rechts
-                    let resultText = val || '-';
+                    let resultText = inspFormatValue(q, val) || '-';
                     let resultColor = [0, 0, 0];
+                    // Lange antwoorden (tekstvragen) passen niet rechts op één regel:
+                    // die komen onder de vraag, over de volle breedte.
+                    let longAnswer = null;
                     if (q.type === 'conditiescore' && numScore >= 1 && numScore <= 6) {
                         const condLabels = ['Uitstekend', 'Goed', 'Redelijk', 'Matig', 'Slecht', 'Zeer slecht'];
                         // Design-systeem NEN kleuren (gedempt)
@@ -2955,12 +3154,30 @@
                         resultColor = [92, 102, 117];
                     }
 
+                    if (resultText.length > 28 || /\n/.test(resultText)) {
+                        longAnswer = resultText;
+                        resultText = '';
+                    }
+
                     doc.setFont('helvetica', 'bold');
                     doc.setTextColor(...resultColor);
-                    doc.text(resultText, pw - mr - 2, y, { align: 'right' });
+                    if (resultText) doc.text(resultText, pw - mr - 2, y, { align: 'right' });
                     doc.setTextColor(0, 0, 0);
 
                     y += qLines.length * 4;
+
+                    if (longAnswer) {
+                        doc.setFont('helvetica', 'bold');
+                        doc.setFontSize(8);
+                        const ansLines = doc.splitTextToSize(longAnswer, uw - 8);
+                        ansLines.forEach(line => {
+                            checkPage(5);
+                            doc.text(line, ml + 4, y);
+                            y += 3.8;
+                        });
+                        doc.setFont('helvetica', 'normal');
+                        y += 1;
+                    }
 
                     // Component tag
                     if (q.component) {

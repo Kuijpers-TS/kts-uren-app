@@ -595,6 +595,176 @@
             showToast('✓ ' + fileName + ' gedownload');
         }
 
+        // ===== EXPORT: uren per dag voor facturatie (xlsx) =====
+        // Eén regel per medewerker per dag per project, met de uren gesplitst in
+        // regulier / zaterdag / zon- en feestdag, plus km en omschrijving.
+        // Extra kosten staan per week, dus op een eigen tabblad.
+        // Let op: de factuurmodule van de app telt alleen de zondag als
+        // zon/feest. Deze export telt ook de NL feestdagen mee (kolom Feestdag).
+        function _nlFeestdagen(year) {
+            // Pasen (anonieme gregoriaanse berekening)
+            const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+            const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+            const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+            const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+            const m = Math.floor((a + 11 * h + 22 * l) / 451);
+            const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+            const pasen = new Date(year, month - 1, day, 12);
+            const plus = n => toLocalDateStr(new Date(pasen.getTime() + n * 86400000));
+            const koning = new Date(year, 3, 27, 12);
+            if (koning.getDay() === 0) koning.setDate(26);
+            return {
+                [`${year}-01-01`]: 'Nieuwjaarsdag',
+                [plus(0)]: 'Eerste Paasdag', [plus(1)]: 'Tweede Paasdag',
+                [toLocalDateStr(koning)]: 'Koningsdag',
+                [plus(39)]: 'Hemelvaartsdag',
+                [plus(49)]: 'Eerste Pinksterdag', [plus(50)]: 'Tweede Pinksterdag',
+                [`${year}-12-25`]: 'Eerste Kerstdag', [`${year}-12-26`]: 'Tweede Kerstdag'
+            };
+        }
+
+        function openWeekstaatExport() {
+            const now = new Date();
+            const from = toLocalDateStr(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+            const to = toLocalDateStr(new Date(now.getFullYear(), now.getMonth(), 0));
+            const projects = (window._adminProjects || []).filter(p => p.is_test !== true)
+                .slice().sort((x, y) => (x.project_code || '').localeCompare(y.project_code || ''));
+            const projOptions = '<option value="">Alle projecten</option>' + projects.map(p =>
+                `<option value="${p.id}">${escapeHtml(p.project_code || '')} | ${escapeHtml(p.name || '')}</option>`).join('');
+            document.getElementById('admin-modal-title').textContent = 'Uren exporteren (Excel)';
+            document.getElementById('admin-modal-fields').innerHTML = `
+                <div class="form-group" style="margin-bottom:12px">
+                    <label>Project</label>
+                    <select id="wexp-project">${projOptions}</select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label>Van</label><input type="date" id="wexp-from" value="${from}"></div>
+                    <div class="form-group"><label>Tot en met</label><input type="date" id="wexp-to" value="${to}"></div>
+                </div>
+                <div style="font-size:0.72rem;color:var(--muted);line-height:1.4;margin-top:4px">
+                    Standaard de vorige maand. Tabblad Uren: één regel per medewerker per dag. Tabblad Extra kosten: per week. Ook concept-uren worden meegenomen (kolom Weekstatus).
+                </div>`;
+            const saveBtn = document.getElementById('admin-modal-save');
+            saveBtn.style.display = 'inline-flex';
+            saveBtn.textContent = 'Exporteren';
+            saveBtn.onclick = runWeekstaatExport;
+            const delBtn = document.getElementById('admin-modal-delete');
+            if (delBtn) delBtn.style.display = 'none';
+            document.getElementById('admin-modal').classList.add('active');
+        }
+
+        async function runWeekstaatExport() {
+            if (typeof XLSX === 'undefined') { showToast('⚠️ SheetJS wordt nog geladen, probeer opnieuw'); return; }
+            const sb = getSupabase();
+            if (!sb) { showToast('⚠️ Niet verbonden'); return; }
+            const projectId = document.getElementById('wexp-project')?.value || '';
+            const from = document.getElementById('wexp-from')?.value;
+            const to = document.getElementById('wexp-to')?.value;
+            if (!from || !to || from > to) { showToast('⚠️ Kies een geldige periode'); return; }
+
+            let q = sb.from('time_entries').select('*').gte('entry_date', from).lte('entry_date', to);
+            if (projectId) q = q.eq('project_id', projectId);
+            const { data: entries, error } = await q.order('entry_date');
+            if (error) { showToast('⚠️ Uren laden mislukt: ' + friendlyError(error)); return; }
+
+            const users = window._adminUsers || [];
+            const projects = window._adminProjects || [];
+            const companies = window._adminCompanies || [];
+            const userName = id => ((users.find(u => u.id === id) || {}).name) || '';
+            const proj = id => projects.find(p => p.id === id) || {};
+            const clientName = p => {
+                if (p.client_company_id) { const c = companies.find(c => c.id === p.client_company_id); if (c) return c.name || ''; }
+                return p.client_name || '';
+            };
+
+            // Weekstatus (ISO-jaar + week) per medewerker/project, best effort
+            const statusMap = {};
+            try {
+                const years = [...new Set([parseInt(from.slice(0, 4)) - 1, parseInt(from.slice(0, 4)), parseInt(to.slice(0, 4))])];
+                const { data: ws } = await sb.from('week_status').select('*').in('year', years);
+                (ws || []).forEach(w => {
+                    const st = w.approval_status ? w.status + ' / ' + w.approval_status : w.status;
+                    statusMap[`${w.user_id}_${w.project_id || ''}_${w.year}_${w.week_number}`] = st || '';
+                });
+            } catch (e) { /* kolom blijft leeg */ }
+
+            const feest = {};
+            for (let y = parseInt(from.slice(0, 4)); y <= parseInt(to.slice(0, 4)); y++) Object.assign(feest, _nlFeestdagen(y));
+            const DAGEN = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+            const r2 = n => Math.round(n * 100) / 100;
+
+            const weekSet = new Set();
+            const rows = [];
+            (entries || []).forEach(e => {
+                const hours = parseFloat(e.total_hours) || 0;
+                const km = parseFloat(e.km) || 0;
+                if (hours === 0 && km === 0 && !e.hotel) return;
+                const d = new Date(e.entry_date + 'T12:00:00');
+                const isoY = getISOYear(d), isoW = getISOWeek(d);
+                weekSet.add(`${e.user_id}_${e.project_id || ''}_${isoY}_${isoW}`);
+                const dow = d.getDay();
+                const fd = feest[e.entry_date] || '';
+                const p = proj(e.project_id);
+                rows.push({
+                    'Project': p.project_code || '',
+                    'Projectnaam': p.name || '',
+                    'Opdrachtgever': clientName(p),
+                    'Medewerker': userName(e.user_id),
+                    'Jaar (ISO)': isoY,
+                    'Week': isoW,
+                    'Datum': e.entry_date,
+                    'Dag': DAGEN[dow],
+                    'Start': e.start_time || '',
+                    'Eind': e.end_time || '',
+                    'Uren regulier': (dow >= 1 && dow <= 5 && !fd) ? r2(hours) : 0,
+                    'Uren zaterdag': (dow === 6 && !fd) ? r2(hours) : 0,
+                    'Uren zon/feest': (dow === 0 || fd) ? r2(hours) : 0,
+                    'Feestdag': fd,
+                    'Km': km,
+                    'Hotel': e.hotel ? 1 : 0,
+                    'Omschrijving': e.description || '',
+                    'Weekstatus': statusMap[`${e.user_id}_${e.project_id || ''}_${isoY}_${isoW}`] || ''
+                });
+            });
+            if (rows.length === 0) { showToast('Geen uren in deze periode'); return; }
+
+            // Extra kosten van de weken die in de export voorkomen
+            const expRows = [];
+            try {
+                const years = [...new Set([...weekSet].map(k => parseInt(k.split('_')[2])))];
+                let eq = sb.from('expenses').select('*').in('year', years);
+                if (projectId) eq = eq.eq('project_id', projectId);
+                const { data: exps } = await eq;
+                (exps || []).forEach(x => {
+                    if (!weekSet.has(`${x.user_id}_${x.project_id || ''}_${x.year}_${x.week_number}`)) return;
+                    const p = proj(x.project_id);
+                    expRows.push({
+                        'Project': p.project_code || '',
+                        'Opdrachtgever': clientName(p),
+                        'Medewerker': userName(x.user_id),
+                        'Jaar (ISO)': x.year,
+                        'Week': x.week_number,
+                        'Categorie': x.cat || '',
+                        'Aantal': x.quantity != null ? parseFloat(x.quantity) : '',
+                        'Prijs per stuk': x.unit_price != null ? parseFloat(x.unit_price) : '',
+                        'Bedrag': parseFloat(x.amount) || 0,
+                        'Omschrijving': x.description || ''
+                    });
+                });
+            } catch (e) { console.warn('Extra kosten overgeslagen:', e); }
+
+            const wb = XLSX.utils.book_new();
+            const ws1 = XLSX.utils.json_to_sheet(rows);
+            ws1['!cols'] = [{wch:12},{wch:28},{wch:20},{wch:18},{wch:9},{wch:6},{wch:11},{wch:10},{wch:6},{wch:6},{wch:9},{wch:9},{wch:9},{wch:14},{wch:6},{wch:6},{wch:40},{wch:18}];
+            XLSX.utils.book_append_sheet(wb, ws1, 'Uren');
+            if (expRows.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expRows), 'Extra kosten');
+            const pc = projectId ? (proj(projectId).project_code || 'project') : 'alle';
+            const fileName = `KTS_Uren_${pc}_${from}_tm_${to}.xlsx`;
+            XLSX.writeFile(wb, fileName);
+            showToast(`✓ ${fileName} gedownload (${rows.length} regels)`);
+            closeModal('admin-modal');
+        }
+
         async function loadAdminData() {
             const sb = getSupabase();
             if (!sb) { showToast('⚠️ Niet verbonden met database'); return; }
