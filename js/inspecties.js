@@ -3192,9 +3192,13 @@
                         doc.setFont('helvetica', 'bold');
                         doc.setFontSize(8);
                         const ansLines = doc.splitTextToSize(longAnswer, uw - 8);
+                        // Eén regel: rechts uitlijnen zoals de korte antwoorden.
+                        // Meerdere regels (alinea): links, dat leest beter.
+                        const single = ansLines.length === 1;
                         ansLines.forEach(line => {
                             checkPage(5);
-                            doc.text(line, ml + 4, y);
+                            if (single) doc.text(line, pw - mr - 2, y, { align: 'right' });
+                            else doc.text(line, ml + 4, y);
                             y += 3.8;
                         });
                         doc.setFont('helvetica', 'normal');
