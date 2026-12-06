@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kts-uren-v277';
+const CACHE_NAME = 'kts-uren-v278';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

@@ -2888,7 +2888,7 @@
                         const { data: cRow } = await sbU.from('companies').select('name, type').eq('id', uRow.company_id).maybeSingle();
                         if (cRow && cRow.name && cRow.type !== 'kts') who += ' (' + cRow.name + ', namens KTS)';
                     }
-                    if (who) meta.push(['Uitgevoerd door', who]);
+                    if (who) meta.push(['Uitvoerder', who]);
                 }
             } catch (e) { /* zonder uitvoerder-regel */ }
 
@@ -3130,10 +3130,6 @@
                     doc.setFontSize(8);
                     doc.setFont('helvetica', 'normal');
 
-                    // Vraag tekst (multi-line support)
-                    const qLines = doc.splitTextToSize(q.text || 'Vraag ' + (qi + 1), uw - 30);
-                    doc.text(qLines, ml + 2, y);
-
                     // Subtiele rode tint bij hoge conditiescore (4-6)
                     const numScore = Number(val);
                     const isHogeScore = !isNaN(numScore) && numScore >= 4 && numScore <= 6;
@@ -3168,10 +3164,22 @@
                         resultColor = [92, 102, 117];
                     }
 
-                    if (resultText.length > 28 || /\n/.test(resultText)) {
+                    // Past het antwoord niet rechts naast de vraag (meer dan ~35% van de
+                    // breedte of meerdere regels), dan komt het eronder over de volle breedte.
+                    doc.setFontSize(8);
+                    doc.setFont('helvetica', 'bold');
+                    let ansW = resultText ? doc.getTextWidth(resultText) : 0;
+                    if (/\n/.test(resultText) || ansW > uw * 0.35) {
                         longAnswer = resultText;
                         resultText = '';
+                        ansW = 0;
                     }
+
+                    // Vraagtekst: breekt af vóór het antwoord rechts, zodat niets overlapt
+                    doc.setFont('helvetica', 'normal');
+                    const qWidth = uw - 4 - (resultText ? ansW + 6 : 0);
+                    const qLines = doc.splitTextToSize(q.text || 'Vraag ' + (qi + 1), qWidth);
+                    doc.text(qLines, ml + 2, y);
 
                     doc.setFont('helvetica', 'bold');
                     doc.setTextColor(...resultColor);
