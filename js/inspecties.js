@@ -324,7 +324,7 @@
             const existing = templateId ? _inspTemplates.find(t => t.id === templateId) : null;
             const sections = existing ? (existing.sections || []) : [];
 
-            const categorieOptions = ['algemeen','commissioning','onderhoud','keuring','veiligheid']
+            const categorieOptions = ['algemeen','commissioning','onderhoud','keuring','veiligheid','storing']
                 .map(c => `<option value="${c}" ${existing && existing.category === c ? 'selected' : ''}>${c.charAt(0).toUpperCase() + c.slice(1)}</option>`).join('');
 
             const frequencyOptions = ['','6 maandelijks','1 jaarlijks','2 jaarlijks','4 jaarlijks','5 jaarlijks','10 jaarlijks','25 jaarlijks']
@@ -1233,7 +1233,7 @@
             if (!userId) { showToast('⚠️ Kies een medewerker'); return; }
             if (!inspDate) { showToast('⚠️ Vul een datum in'); return; }
             if (!assetRaw) { showToast('⚠️ Asset code is verplicht'); return; }
-            const cleanAsset = assetRaw.replace(/\s+/g, '_');
+            const cleanAsset = assetRaw.replace(/[\s\/\\]+/g, '_');
 
             const upd = {
                 user_id: userId,
@@ -1434,7 +1434,7 @@
             if (!projectId) { showToast('⚠️ Kies een project'); return; }
             const assetCode = assetRaw.trim();
             if (!assetCode) { showToast('⚠️ Asset code is verplicht'); return; }
-            const cleanAsset = assetCode.replace(/\s+/g, '_');
+            const cleanAsset = assetCode.replace(/[\s\/\\]+/g, '_');
 
             // Haal template op voor location/installation/sections
             const { data: tpl, error: tplErr } = await sb.from('inspection_templates')
@@ -1789,7 +1789,7 @@
                 showToast('⚠️ Asset code is verplicht');
                 return;
             }
-            const cleanAsset = assetCode.trim().replace(/\s+/g, '_');
+            const cleanAsset = assetCode.trim().replace(/[\s\/\\]+/g, '_');
 
             // Eventueel antwoorden kopiëren van bestaande inspectie
             let copiedAnswers = {};
@@ -2846,7 +2846,8 @@
             doc.setFontSize(8);
             doc.setFont('helvetica', 'bold');
             doc.setTextColor(7, 86, 127);
-            doc.text('INSPECTIERAPPORT', ml, y);
+            const isStoring = tpl.category === 'storing' || /^storingsrapport/i.test(tpl.name || '');
+            doc.text(isStoring ? 'STORINGSRAPPORT' : 'INSPECTIERAPPORT', ml, y);
             doc.setTextColor(0, 0, 0);
             y += 6;
 
@@ -2877,6 +2878,19 @@
             if (tpl.category) meta.push(['Categorie', tpl.category]);
             if (tpl.frequency) meta.push(['Frequentie', tpl.frequency]);
             if (insp.installation || tpl.installation) meta.push(['Installatie', insp.installation || tpl.installation]);
+            // Uitvoerder: medewerker + diens bedrijf (bijv. HSW BV namens KTS)
+            try {
+                const sbU = getSupabase();
+                const { data: uRow } = await sbU.from('users').select('name, company_id').eq('id', insp.user_id).maybeSingle();
+                if (uRow) {
+                    let who = uRow.name || '';
+                    if (uRow.company_id) {
+                        const { data: cRow } = await sbU.from('companies').select('name, type').eq('id', uRow.company_id).maybeSingle();
+                        if (cRow && cRow.name && cRow.type !== 'kts') who += ' (' + cRow.name + ', namens KTS)';
+                    }
+                    if (who) meta.push(['Uitgevoerd door', who]);
+                }
+            } catch (e) { /* zonder uitvoerder-regel */ }
 
             // Linker en rechter kolom
             const metaCol1X = ml;
@@ -3340,7 +3354,7 @@
             addPdfFooter(doc, false, insp.inspection_number || '');
 
             // Download · asset zit al in inspection_number, dus niet dubbel toevoegen
-            const filename = `Inspectierapport_${(insp.inspection_number || 'onbekend').replace(/\//g, '-')}.pdf`;
+            const filename = `${isStoring ? 'Storingsrapport' : 'Inspectierapport'}_${(insp.inspection_number || 'onbekend').replace(/\//g, '-')}.pdf`;
             doc.save(filename);
             showToast('✓ PDF gedownload');
         }
