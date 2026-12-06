@@ -100,7 +100,7 @@
                 const reg = await navigator.serviceWorker.ready;
                 await reg.showNotification('🔔 Testmelding KTS app', {
                     body: 'Als je dit ziet, toont dit toestel meldingen. Server-meldingen komen op dezelfde manier binnen.',
-                    icon: './icon-192-v4.png', badge: './icon-192-v4.png', tag: 'kts-test'
+                    icon: './icon-192-v4.png', badge: './badge-96-v1.png', tag: 'kts-test'
                 });
                 const sub = await reg.pushManager.getSubscription();
                 if (sub) {
