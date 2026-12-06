@@ -916,8 +916,8 @@
                     <div id="inv-preview-content" style="font-size:0.85rem;line-height:1.5"></div>
                     <div style="margin-top:14px;padding:12px;background:var(--app-surface);border:1px solid var(--border);border-radius:8px">
                         <label style="font-weight:600;font-size:0.8rem;color:var(--kts-blue);display:block;margin-bottom:4px">Factuurnummer</label>
-                        <input type="text" id="inv-custom-number" placeholder="Bijv. 2026-01" style="width:100%;padding:8px 10px;border:2px solid var(--app-line);border-radius:8px;font-size:0.9rem;font-weight:600;box-sizing:border-box">
-                        <div style="font-size:0.7rem;color:var(--muted);margin-top:4px">Pas het nummer aan als je zelf een andere nummering hanteert</div>
+                        <input type="text" id="inv-custom-number" placeholder="Bijv. 2026-57" required style="width:100%;padding:8px 10px;border:2px solid var(--app-line);border-radius:8px;font-size:0.9rem;font-weight:600;box-sizing:border-box">
+                        <div style="font-size:0.7rem;color:var(--muted);margin-top:4px">Verplicht. Kies zelf het volgende nummer uit de Verstuurd-mappen, de app geeft geen nummers uit.</div>
                     </div>
                     <button class="btn btn-primary app-btn app-btn-primary app-btn-block app-btn-lg" onclick="generateInvoicePDF()" style="margin-top:12px">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16l-3-2-2 2-2-2-2 2-2-2-3 2z"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="13" x2="15" y2="13"/></svg>
@@ -1012,6 +1012,9 @@
                 <button type="button" onclick="adminNewWeekstaat()" class="btn btn-primary btn-sm" style="width:100%;padding:10px;font-size:0.9rem;margin-bottom:14px">
                     ✍️ Nieuwe weekstaat invullen voor medewerker
                 </button>
+                <button type="button" onclick="openWeekstaatExport()" class="btn btn-sm" style="width:100%;padding:9px;font-size:0.85rem;margin-bottom:14px;background:var(--app-info-soft);color:var(--app-info);border:1px solid var(--app-info-line)">
+                    ⬇ Uren exporteren naar Excel (voor facturatie)
+                </button>
                 <!-- Concept weekstaten (opgeslagen maar niet verstuurd) -->
                 <div id="admin-weekstaten-concept" style="margin-bottom:16px"></div>
                 <!-- Verstuurde weekstaten -->
@@ -1054,7 +1057,10 @@
             <div id="admin-insp-overzicht" style="display:none">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
                     <div style="font-weight:600;font-size:0.85rem;color:var(--muted)">Uitgevoerde inspecties</div>
-                    <button class="btn btn-primary btn-sm" onclick="inspStartNew()">+ Nieuwe inspectie</button>
+                    <div style="display:flex;gap:6px">
+                        <button class="btn btn-sm" style="background:var(--app-info-soft);color:var(--app-info);border:1px solid var(--app-info-line)" onclick="inspOpenExport()">Excel</button>
+                        <button class="btn btn-primary btn-sm" onclick="inspStartNew()">+ Nieuwe inspectie</button>
+                    </div>
                 </div>
                 <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">
                     <select id="insp-filter-template" onchange="inspLoadInspections()" style="flex:1;min-width:120px;padding:8px;border:2px solid var(--app-line);border-radius:8px;font-size:0.8rem">
