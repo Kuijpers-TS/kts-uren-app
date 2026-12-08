@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kts-uren-v279';
+const CACHE_NAME = 'kts-uren-v280';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const ASSETS_TO_CACHE = [
   './loader-gear-small.png',
   './icon-192-v4.png',
   './icon-512-v4.png',
+  './badge-96-v1.png',
   './icon-192-v4-maskable.png',
   './icon-512-v4-maskable.png',
   './favicon-v2.ico',
@@ -79,7 +80,7 @@ self.addEventListener('push', event => {
   event.waitUntil(self.registration.showNotification(d.title || 'KTS Uren & Inspecties App', {
     body: d.body || '',
     icon: './icon-192-v4.png',
-    badge: './icon-192-v4.png',
+    badge: './badge-96-v1.png',
     tag: d.tag || undefined,
     data: { url: './' }
   }));
